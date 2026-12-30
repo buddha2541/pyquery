@@ -1,0 +1,34 @@
+diff --git a/pyquery/cssselectpatch.py b/pyquery/cssselectpatch.py
+index 2768c9b..8c37064 100644
+--- a/pyquery/cssselectpatch.py
++++ b/pyquery/cssselectpatch.py
+@@ -429,7 +429,7 @@ class JQueryTranslator(cssselect_xpath.HTMLTranslator):
+                 f"Expected a single string or ident for :contains(), got {function.arguments!r}")
+ 
+         value = self.xpath_literal(function.arguments[0].value)
+-        xpath.add_post_condition(f'contains(., {value})')
++        xpath.add_condition(f'contains(., {value})')
+         return xpath
+ 
+     def xpath_has_function(self, xpath, function):
+diff --git a/tests/test_pyquery.py b/tests/test_pyquery.py
+index c1d7a84..ca9b9a3 100644
+--- a/tests/test_pyquery.py
++++ b/tests/test_pyquery.py
+@@ -221,6 +221,16 @@ class TestSelector(TestCase):
+         assert len(e(":empty")) == 1
+         assert len(e(":contains('Heading')")) == 8
+ 
++    def test_not_contains(self):
++        e = self.klass('<div><a>text</a><a>other</a><a>more text</a></div>')
++        assert [el.text for el in e('a:not(:contains("text"))')] == ['other']
++        assert [el.text for el in e('a:not(:contains(other))')] == ['text', 'more text']
++        assert [el.text for el in e('a:not(:contains("text")):not(:contains("other"))')] == []
++        assert [el.text for el in e('a:contains("text"):first')] == ['text']
++        assert [el.text for el in e('a:contains("other"):first')] == ['other']
++        assert [el.text for el in e('a:contains("other"):last')] == ['other']
++        assert [el.text for el in e('a:contains("text"):eq(1)')] == ['more text']
++
+     def test_on_the_fly_dom_creation(self):
+         e = self.klass(self.html)
+         assert e('<p>Hello world</p>').text() == 'Hello world'
