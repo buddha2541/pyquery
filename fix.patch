@@ -1,34 +1,93 @@
-diff --git a/pyquery/cssselectpatch.py b/pyquery/cssselectpatch.py
-index 2768c9b..8c37064 100644
---- a/pyquery/cssselectpatch.py
-+++ b/pyquery/cssselectpatch.py
-@@ -429,7 +429,7 @@ class JQueryTranslator(cssselect_xpath.HTMLTranslator):
-                 f"Expected a single string or ident for :contains(), got {function.arguments!r}")
+diff --git a/pyquery/pyquery.py b/pyquery/pyquery.py
+index 4941433..c17472a 100644
+--- a/pyquery/pyquery.py
++++ b/pyquery/pyquery.py
+@@ -179,7 +179,8 @@ class PyQuery(list):
+         else:
+             self._parent = no_default
  
-         value = self.xpath_literal(function.arguments[0].value)
--        xpath.add_post_condition(f'contains(., {value})')
-+        xpath.add_condition(f'contains(., {value})')
-         return xpath
+-        if 'css_translator' in kwargs:
++        custom_translator = 'css_translator' in kwargs
++        if custom_translator:
+             self._translator = kwargs.pop('css_translator')
+         elif self.parser in ('xml',):
+             self._translator = self._translator_class(xhtml=True)
+@@ -189,6 +190,7 @@ class PyQuery(list):
+             self._translator = self._translator_class(xhtml=False)
  
-     def xpath_has_function(self, xpath, function):
+         self.namespaces = kwargs.pop('namespaces', None)
++        selector = no_default
+ 
+         if kwargs:
+             # specific case to get the dom
+@@ -220,7 +222,7 @@ class PyQuery(list):
+             # get nodes
+ 
+             # determine context and selector if any
+-            selector = context = no_default
++            context = no_default
+             length = len(args)
+             if length == 1:
+                 context = args[0]
+@@ -246,14 +248,26 @@ class PyQuery(list):
+             else:
+                 raise TypeError(context)
+ 
+-            # select nodes
+-            if elements and selector is not no_default:
+-                xpath = self._css_to_xpath(selector)
+-                results = []
+-                for tag in elements:
+-                    results.extend(
+-                        tag.xpath(xpath, namespaces=self.namespaces))
+-                elements = results
++        # With parser=None, fromstring() tries lxml.etree before lxml.html,
++        # preserving tag case on well-formed XML. Match translator case
++        # sensitivity to the parsed tree so uppercase tags stay selectable.
++        if (
++            not custom_translator
++            and self.parser is None
++            and self._parent is no_default
++            and elements
++            and not any(isinstance(el, lxml.html.HtmlMixin) for el in elements)
++        ):
++            self._translator = self._translator_class(xhtml=True)
++
++        # select nodes
++        if elements and selector is not no_default:
++            xpath = self._css_to_xpath(selector)
++            results = []
++            for tag in elements:
++                results.extend(
++                    tag.xpath(xpath, namespaces=self.namespaces))
++            elements = results
+ 
+         list.__init__(self, elements)
+ 
 diff --git a/tests/test_pyquery.py b/tests/test_pyquery.py
-index c1d7a84..ca9b9a3 100644
+index c1d7a84..3d679d5 100644
 --- a/tests/test_pyquery.py
 +++ b/tests/test_pyquery.py
-@@ -221,6 +221,16 @@ class TestSelector(TestCase):
-         assert len(e(":empty")) == 1
-         assert len(e(":contains('Heading')")) == 8
+@@ -45,6 +45,22 @@ class TestAttributeCase(TestCase):
+         self.assertEqual(len(xml('X')), 1)
+         self.assertEqual(len(xml('x')), 1)
  
-+    def test_not_contains(self):
-+        e = self.klass('<div><a>text</a><a>other</a><a>more text</a></div>')
-+        assert [el.text for el in e('a:not(:contains("text"))')] == ['other']
-+        assert [el.text for el in e('a:not(:contains(other))')] == ['text', 'more text']
-+        assert [el.text for el in e('a:not(:contains("text")):not(:contains("other"))')] == []
-+        assert [el.text for el in e('a:contains("text"):first')] == ['text']
-+        assert [el.text for el in e('a:contains("other"):first')] == ['other']
-+        assert [el.text for el in e('a:contains("other"):last')] == ['other']
-+        assert [el.text for el in e('a:contains("text"):eq(1)')] == ['more text']
++    def test_default_parser_upper_element_name(self):
++        root = pq('<P>123<A>234</A>345</P>')
++        self.assertTrue(root.eq(0).is_('P'))
++        self.assertFalse(root.eq(0).is_('p'))
++        self.assertEqual(len(root.find('A')), 1)
++        self.assertEqual(len(root.find('a')), 0)
++        self.assertEqual(len(pq('A', '<P>123<A>234</A>345</P>')), 1)
++        xml_decl = pq('<?xml version="1.0"?><Foo><Bar>x</Bar></Foo>')
++        self.assertEqual(len(xml_decl('Bar')), 1)
++        self.assertEqual(len(xml_decl('bar')), 0)
++        broken_html = pq('<DIV><span>hi</DIV>')
++        self.assertEqual(len(broken_html('div')), 1)
++        self.assertEqual(len(broken_html('DIV')), 1)
++        xml_elem = pq(etree.fromstring('<P>123<A>234</A>345</P>'))
++        self.assertEqual(len(xml_elem.find('A')), 1)
 +
-     def test_on_the_fly_dom_creation(self):
-         e = self.klass(self.html)
-         assert e('<p>Hello world</p>').text() == 'Hello world'
+ 
+ class TestSelector(TestCase):
+     klass = pq
